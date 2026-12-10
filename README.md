@@ -1,10 +1,11 @@
 # foundation-rs
 
-Safe Rust bindings for Apple's [Foundation](https://developer.apple.com/documentation/foundation) framework on macOS.
+Safe Rust bindings for Apple's [Foundation](https://developer.apple.com/documentation/foundation) framework on macOS and iOS.
 The crate supplies user defaults, process information, notification observers, process activities, the main bundle and file operations.
 The optional `network` feature adds HTTP and WebSocket clients.
 
 The crate requires macOS 11 or later. Low power mode and its notification need macOS 12. The animation tracking, tracking, and user interactive activity options need macOS 13. On macOS 11, `ProcessInfo::is_low_power_mode_enabled` returns `false`.
+On iOS, the bridge requires iOS 26 or later and the iOS SDK from Xcode. It supports devices and simulators.
 On other targets, the library is empty.
 
 ## Requirements

@@ -5,9 +5,12 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=swift-bridge");
     println!("cargo:rerun-if-env-changed=DOCS_RS");
+    println!("cargo:rerun-if-env-changed=IPHONEOS_DEPLOYMENT_TARGET");
     println!("cargo:rerun-if-env-changed=SDKROOT");
     println!("cargo:rerun-if-env-changed=DEVELOPER_DIR");
-    if env::var("DOCS_RS").is_ok() || env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+    if env::var("DOCS_RS").is_ok()
+        || !matches!(env::var("CARGO_CFG_TARGET_OS").as_deref(), Ok("macos" | "ios"))
+    {
         return;
     }
 
@@ -17,12 +20,7 @@ fn main() {
     let out_dir = env::var("OUT_DIR").unwrap();
     let swift_build_dir = format!("{out_dir}/swift-build");
 
-    let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
-    let triple = match arch.as_str() {
-        "x86_64" => "x86_64-apple-macosx",
-        "aarch64" => "arm64-apple-macosx",
-        other => panic!("foundation-rs: unsupported arch '{other}'"),
-    };
+    let (triple, sdk_path) = swift_target("foundation-rs");
 
     let mut swift_build = Command::new("swift");
     swift_build.env(
@@ -39,13 +37,16 @@ fn main() {
             "-c",
             "release",
             "--triple",
-            triple,
+            &triple,
             "--package-path",
             swift_dir,
             "--scratch-path",
             &swift_build_dir,
         ])
         .args(["--jobs", "4", "-Xswiftc", "-num-threads", "-Xswiftc", "4"]);
+    if let Some(sdk) = &sdk_path {
+        swift_build.args(["--sdk", sdk]);
+    }
     let out = swift_build.output().expect("swift build");
     assert!(
         out.status.success(),
@@ -72,6 +73,9 @@ fn main() {
     println!("cargo:rustc-link-lib=static=FoundationBridge");
     println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
 
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+        return;
+    }
     if let Ok(o) = Command::new("xcode-select").arg("-p").output() {
         if o.status.success() {
             let xcode = String::from_utf8_lossy(&o.stdout).trim().to_string();
@@ -80,4 +84,36 @@ fn main() {
             println!("cargo:rustc-link-search=native={swift_lib}");
         }
     }
+}
+
+fn swift_target(crate_name: &str) -> (String, Option<String>) {
+    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let target_abi = env::var("CARGO_CFG_TARGET_ABI").unwrap_or_default();
+    let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    let arch = match target_arch.as_str() {
+        "x86_64" => "x86_64",
+        "aarch64" => "arm64",
+        other => panic!("{crate_name}: unsupported target arch '{other}'. Expected x86_64 or aarch64."),
+    };
+    let (triple, sdk) = match (target_os.as_str(), target_abi.as_str()) {
+        ("ios", "sim") => (
+            format!("{arch}-apple-ios{}-simulator", ios_deployment_target()),
+            Some("iphonesimulator"),
+        ),
+        ("ios", _) => (format!("{arch}-apple-ios{}", ios_deployment_target()), Some("iphoneos")),
+        _ => (format!("{arch}-apple-macosx"), None),
+    };
+    let sdk_path = sdk.map(|sdk| {
+        let output = Command::new("xcrun")
+            .args(["--sdk", sdk, "--show-sdk-path"])
+            .output()
+            .expect("failed to run xcrun");
+        assert!(output.status.success(), "xcrun could not find the {sdk} SDK");
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    });
+    (triple, sdk_path)
+}
+
+fn ios_deployment_target() -> String {
+    env::var("IPHONEOS_DEPLOYMENT_TARGET").unwrap_or_else(|_| "26.0".into())
 }

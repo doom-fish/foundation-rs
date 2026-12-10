@@ -8,7 +8,7 @@ let networkSettings: [SwiftSetting] = ProcessInfo.processInfo.environment["FOUND
 
 let package = Package(
     name: "FoundationBridge",
-    platforms: [.macOS(.v11)],
+    platforms: [.macOS(.v11), .iOS("26.0")],
     products: [
         .library(name: "FoundationBridge", type: .static, targets: ["FoundationBridge"]),
     ],
